@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from decimal import Decimal
 import json
+from decimal import Decimal
 from typing import Any
 
 from closing_alpha.domain import CanonicalMarketEvent, RawMarketEvent
-
 
 BID_SIZE = 0
 BID_PRICE = 1
@@ -22,6 +21,8 @@ REGULATORY_IMBALANCE = 61
 
 
 def _number(value: Any) -> float:
+    if value is None:
+        return float("nan")
     if isinstance(value, Decimal):
         return float(value)
     return float(value)
@@ -38,7 +39,9 @@ def serialize_payload(payload: dict[str, Any]) -> str:
     return json.dumps(payload, default=default, separators=(",", ":"), sort_keys=True)
 
 
-def canonical_from_tick_price(raw: RawMarketEvent, tick_type: int, price: float) -> CanonicalMarketEvent | None:
+def canonical_from_tick_price(
+    raw: RawMarketEvent, tick_type: int, price: float
+) -> CanonicalMarketEvent | None:
     fields: dict[str, float] = {}
     event_type = "PRICE"
 
@@ -71,7 +74,11 @@ def canonical_from_tick_price(raw: RawMarketEvent, tick_type: int, price: float)
     )
 
 
-def canonical_from_tick_size(raw: RawMarketEvent, tick_type: int, size: Any) -> CanonicalMarketEvent | None:
+def canonical_from_tick_size(
+    raw: RawMarketEvent, tick_type: int, size: Any
+) -> CanonicalMarketEvent | None:
+    if size is None:
+        return None
     value = _number(size)
     fields: dict[str, float] = {}
     event_type = "SIZE"
@@ -122,7 +129,9 @@ def canonical_from_rt_volume(raw: RawMarketEvent, value: str) -> CanonicalMarket
     if len(parts) < 6:
         return None
 
-    price_text, size_text, timestamp_ms_text, total_volume_text, vwap_text, _single_trade = parts[:6]
+    price_text, size_text, timestamp_ms_text, total_volume_text, vwap_text, _single_trade = parts[
+        :6
+    ]
     try:
         source_timestamp_ns = int(timestamp_ms_text) * 1_000_000
         price = float(price_text)
@@ -144,4 +153,3 @@ def canonical_from_rt_volume(raw: RawMarketEvent, value: str) -> CanonicalMarket
         cumulative_volume=total_volume,
         rt_vwap=vwap,
     )
-

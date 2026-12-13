@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import argparse
-from datetime import date
 import logging
-from pathlib import Path
 import sys
+from datetime import date
+from pathlib import Path
 
 from closing_alpha.config import load_config
 
@@ -37,7 +37,9 @@ def _resolve(args: argparse.Namespace) -> None:
         for index, code in enumerate(codes, start=1):
             instrument = resolver.resolve(code)
             instruments.append(instrument)
-            logging.info("resolved %d/%d %s -> conId=%s", index, len(codes), code, instrument.ibkr_conid)
+            logging.info(
+                "resolved %d/%d %s -> conId=%s", index, len(codes), code, instrument.ibkr_conid
+            )
     finally:
         resolver.stop()
 
@@ -69,9 +71,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--log-level", default="INFO")
     subcommands = parser.add_subparsers(dest="command", required=True)
 
-    resolve = subcommands.add_parser("resolve", help="resolve TSE codes to IBKR conIds and save reference data")
+    resolve = subcommands.add_parser(
+        "resolve", help="resolve TSE codes to IBKR conIds and save reference data"
+    )
     resolve.add_argument("--config", required=True)
-    resolve.add_argument("--codes", required=True, help="text/CSV file with security code in the first column")
+    resolve.add_argument(
+        "--codes", required=True, help="text/CSV file with security code in the first column"
+    )
     resolve.add_argument("--universe", default="TOPIX100")
     resolve.add_argument("--announcement-date")
     resolve.add_argument("--effective-from", required=True)
@@ -95,4 +101,3 @@ def main() -> None:
     except Exception as exc:
         logging.exception("command failed: %s", exc)
         sys.exit(1)
-

@@ -1,3 +1,6 @@
+# Minimal standalone sample: checks that the raw IBKR API connection and a
+# single market-data subscription work. This is NOT the recorder entry
+# point -- the recorder is `closing-alpha record` (src/closing_alpha/).
 from ibapi.client import EClient
 from ibapi.wrapper import EWrapper
 from ibapi.contract import Contract

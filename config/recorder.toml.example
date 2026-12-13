@@ -4,6 +4,13 @@ port = 4001
 client_id = 31
 exchange = "TSEJ"
 currency = "JPY"
+# 1 = live data. Live is REQUIRED for the 15:25-15:30 closing-auction
+# window: delayed data (type 3) arrives 15-20 minutes stale, so it can
+# only verify plumbing and must never be mistaken for live data.
+# There is no automatic fallback to delayed: if the account has no TSE
+# real-time subscription, IBKR refuses with error 354 and the recorder
+# fails fast instead of recording stale/empty data. Set type 3 explicitly
+# only for a plumbing-verification run.
 market_data_type = 1
 generic_ticks = "225,233"
 subscription_rate_per_second = 40

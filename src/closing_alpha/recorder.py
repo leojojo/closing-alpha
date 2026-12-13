@@ -1,19 +1,18 @@
 from __future__ import annotations
 
-from datetime import datetime, time as wall_time, timezone
 import logging
-from pathlib import Path
 import signal
 import threading
 import time
 import uuid
+from datetime import UTC, datetime
+from datetime import time as wall_time
 
 from closing_alpha.config import AppConfig
 from closing_alpha.domain import SessionState
 from closing_alpha.ibkr_adapter import ConnectionSettings, IBKRMarketDataClient
 from closing_alpha.reference import ReferenceStore
 from closing_alpha.storage import ParquetEventStore, SessionManifest
-
 
 LOGGER = logging.getLogger(__name__)
 
@@ -46,12 +45,13 @@ def record_close_window(config: AppConfig) -> None:
     state = SessionState(
         session_id=session_id,
         provider="IBKR",
-        started_at=datetime.now(timezone.utc),
+        started_at=datetime.now(UTC),
         metadata={
             "universe_id": config.recorder.universe_id,
             "instrument_count": len(instruments),
             "generic_ticks": config.ibkr.generic_ticks,
             "exchange": config.ibkr.exchange,
+            "market_data_type": config.ibkr.market_data_type,
         },
     )
     session_dir = config.recorder.data_dir / "sessions" / session_id
@@ -110,6 +110,16 @@ def record_close_window(config: AppConfig) -> None:
                 state.last_error = "IBKR connection lost"
                 manifest.write()
                 break
+            if client.market_data_refused.is_set():
+                state.status = "FAILED"
+                state.last_error = (
+                    "IBKR error 354: market data refused (no TSE real-time "
+                    "subscription). Subscribe to TSE real-time market data, or set "
+                    "market_data_type=3 explicitly for plumbing verification only. "
+                    "No automatic fallback to delayed data."
+                )
+                manifest.write()
+                break
             if client.writer_overflow.is_set() or store.failure is not None:
                 state.status = "FAILED"
                 state.last_error = "market-data persistence failed or queue overflowed"
@@ -121,9 +131,7 @@ def record_close_window(config: AppConfig) -> None:
                 and seconds_since_event > config.health.stale_after_seconds
             ):
                 state.status = "DEGRADED"
-                state.last_error = (
-                    f"no IBKR market-data callback for {seconds_since_event:.1f}s"
-                )
+                state.last_error = f"no IBKR market-data callback for {seconds_since_event:.1f}s"
                 manifest.write()
                 break
             if time.monotonic() - last_health_log >= 30:
@@ -146,8 +154,7 @@ def record_close_window(config: AppConfig) -> None:
         except BaseException as exc:
             state.status = "FAILED"
             state.last_error = f"persistence shutdown failed: {type(exc).__name__}: {exc}"
-        state.ended_at = datetime.now(timezone.utc)
+        state.ended_at = datetime.now(UTC)
         if state.status not in {"DEGRADED", "FAILED", "STOPPED"}:
             state.status = "COMPLETE" if not stop_requested.is_set() else "STOPPED"
         manifest.write()
-

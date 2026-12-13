@@ -13,4 +13,3 @@ def test_example_config_loads() -> None:
     assert config.ibkr.subscription_rate_per_second == 40
     assert config.recorder.universe_id == "TOPIX100"
     assert config.recorder.timezone.key == "Asia/Tokyo"
-

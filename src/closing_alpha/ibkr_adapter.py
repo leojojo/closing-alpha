@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date
 import logging
 import threading
 import time
+from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 try:
@@ -28,11 +28,12 @@ from closing_alpha.normalization import (
 from closing_alpha.reference import ReferenceStore
 from closing_alpha.storage import ParquetEventStore
 
-
 LOGGER = logging.getLogger(__name__)
 
 IBKR_INFORMATIONAL_CODES = {2104, 2106, 2107, 2108, 2158}
 IBKR_CONNECTIVITY_LOSS_CODES = {1100, 1300, 502, 504}
+# 354: market data not subscribed / not allowed for this account.
+IBKR_MARKET_DATA_REFUSED_CODE = 354
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +49,7 @@ class IBKRBase(EWrapper, EClient):
         EClient.__init__(self, self)
         self.ready = threading.Event()
         self.connection_lost = threading.Event()
+        self.market_data_refused = threading.Event()
         self._network_thread: threading.Thread | None = None
 
     def nextValidId(self, orderId: int) -> None:  # noqa: N802 - IBKR callback name
@@ -79,6 +81,15 @@ class IBKRBase(EWrapper, EClient):
         )
         if errorCode in IBKR_CONNECTIVITY_LOSS_CODES:
             self.connection_lost.set()
+        if errorCode == IBKR_MARKET_DATA_REFUSED_CODE:
+            self.market_data_refused.set()
+            LOGGER.error(
+                "IBKR refused market data (error 354): no TSE real-time subscription "
+                "for this account. Subscribe to TSE real-time market data, or set "
+                "market_data_type=3 explicitly for plumbing verification only "
+                "(delayed values are stale and must never be used as live data). "
+                "There is no automatic fallback to delayed data."
+            )
 
     def connect_and_start(self, settings: ConnectionSettings, timeout: float = 15.0) -> None:
         self.connect(settings.host, settings.port, settings.client_id)
@@ -325,4 +336,3 @@ class IBKRContractResolver(IBKRBase):
             name=selected.longName or security_code,
             valid_from=date.today(),
         )
-
