@@ -1,0 +1,23 @@
+[ibkr]
+host = "127.0.0.1"
+port = 4001
+client_id = 31
+exchange = "TSEJ"
+currency = "JPY"
+market_data_type = 1
+generic_ticks = "225,233"
+subscription_rate_per_second = 40
+
+[recorder]
+universe_id = "TOPIX100"
+data_dir = "data"
+timezone = "Asia/Tokyo"
+window_start = "15:15:00"
+window_end = "15:31:00"
+batch_size = 5000
+flush_interval_seconds = 2.0
+queue_capacity = 200000
+
+[health]
+stale_after_seconds = 15.0
+

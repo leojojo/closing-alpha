@@ -1,0 +1,99 @@
+# closing-alpha
+
+Phase 0/1 foundation for collecting Tokyo Stock Exchange closing-auction data from IBKR on Linux.
+
+The project intentionally separates:
+
+- **source callbacks**: IBKR-specific market-data events;
+- **raw events**: full callback arguments retained as JSON plus local receive timing;
+- **canonical events**: provider-independent price/size/auction fields;
+- **reference data**: stable instrument IDs and time-versioned universe membership.
+
+This lets later research rebuild features and strategies without changing the recorder or losing source information.
+
+## Current scope
+
+The recorder requests normal Level 1 market data plus IBKR generic ticks `225,233`. Subscription and cancellation requests are paced below the TWS API client message-rate ceiling rather than burst across all 100 symbols:
+
+- `225`: Auction Volume, Auction Price, Auction Imbalance, Regulatory Imbalance;
+- `233`: RT Volume, which includes a trade timestamp, price, size, cumulative volume and VWAP.
+
+IBKR `tickPrice` / `tickSize` callbacks do **not** carry an exchange timestamp. For those events the recorder stores the local wall-clock receive time and a monotonic receive counter. `RTVolume` has its own source timestamp, which is preserved separately.
+
+## Runtime
+
+- Linux
+- Python 3.12+
+- Polars
+- DuckDB
+- Parquet
+- Official IBKR TWS Python API
+
+Interactive Brokers currently distributes the official TWS API separately from PyPI. Install the Python API from the TWS API ZIP that matches the TWS/IB Gateway version, then install this project normally.
+
+## Reference-data bootstrap
+
+Prepare a text or CSV file whose first column contains TSE security codes, for example:
+
+```text
+7203
+8306
+6758
+```
+
+Copy `config/recorder.toml.example` to a local config and start IB Gateway with API access enabled.
+
+Resolve IBKR contracts and create `instrument.parquet` plus `universe_membership.parquet`:
+
+```bash
+closing-alpha resolve \
+  --config config/recorder.toml \
+  --codes config/topix100.txt \
+  --universe TOPIX100 \
+  --announcement-date 2026-10-07 \
+  --effective-from 2026-10-30
+```
+
+The actual 2026 announcement/effective dates should be supplied from the JPX schedule when known; the dates above are only command-shape examples.
+
+## Record the close window
+
+```bash
+closing-alpha record --config config/recorder.toml
+```
+
+The recorder waits until the configured start time, subscribes the universe, records through the configured end time, then closes the session.
+
+Parquet layout:
+
+```text
+data/
+  reference/
+    instrument.parquet
+    universe_membership.parquet
+  raw_market_event/
+    trading_date=YYYY-MM-DD/
+      session_id=.../
+        part-000001.parquet
+  canonical_market_event/
+    trading_date=YYYY-MM-DD/
+      session_id=.../
+        part-000001.parquet
+  sessions/
+    <session_id>/session.json
+```
+
+`session.json` is updated atomically and records completion/degradation status. Writer I/O happens on a background thread so the IBKR callback thread does not perform Parquet writes.
+
+## Phase 0 acceptance checks
+
+Before a 90-day collection run, verify on a small TSE sample that:
+
+1. tick 34/35/36 arrive during 15:25-15:30;
+2. auction values update over time and are semantically plausible;
+3. TWS or another market display agrees with indicative auction price/volume behavior;
+4. Level 1 data remains stable for the intended number of subscriptions;
+5. session timestamps and disconnect handling behave as expected.
+
+No trading logic is included yet. Phase 0/1 is deliberately a durable data recorder first.
+
