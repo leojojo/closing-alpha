@@ -102,4 +102,3 @@ class SessionState:
             "last_error": self.last_error,
             "metadata": self.metadata,
         }
-

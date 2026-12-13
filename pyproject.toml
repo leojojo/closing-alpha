@@ -9,7 +9,6 @@ description = "TSE closing-auction market-data recorder and research foundation"
 requires-python = ">=3.12"
 dependencies = [
   "polars>=1.0",
-  "duckdb>=1.0",
 ]
 
 [project.optional-dependencies]
@@ -23,7 +22,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
-testpaths = ["tests"]
+testpaths = ["test"]
 
 [tool.ruff]
 line-length = 100

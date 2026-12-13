@@ -95,5 +95,12 @@ Before a 90-day collection run, verify on a small TSE sample that:
 4. Level 1 data remains stable for the intended number of subscriptions;
 5. session timestamps and disconnect handling behave as expected.
 
+The first live test needs a TSE real-time market-data subscription
+(`market_data_type = 1`): without it IBKR refuses with error 354 and the
+recorder fails fast. Type 3 (delayed) is plumbing verification only --
+delayed values arrive 15-20 minutes stale and can never be used for
+close-window research or trading. There is no automatic fallback to
+delayed data.
+
 No trading logic is included yet. Phase 0/1 is deliberately a durable data recorder first.
 

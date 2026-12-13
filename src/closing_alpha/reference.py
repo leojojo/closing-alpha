@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import uuid
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
-import uuid
 
 import polars as pl
 
@@ -24,7 +24,11 @@ class ReferenceStore:
     def upsert_instruments(self, instruments: list[Instrument]) -> None:
         incoming = pl.DataFrame([asdict(instrument) for instrument in instruments])
         existing = pl.read_parquet(self.instrument_path) if self.instrument_path.exists() else None
-        combined = incoming if existing is None else pl.concat([existing, incoming], how="diagonal_relaxed")
+        combined = (
+            incoming
+            if existing is None
+            else pl.concat([existing, incoming], how="diagonal_relaxed")
+        )
         combined.unique(subset=["instrument_id"], keep="last", maintain_order=True).write_parquet(
             self.instrument_path,
             compression="zstd",
@@ -33,7 +37,11 @@ class ReferenceStore:
     def upsert_memberships(self, memberships: list[UniverseMembership]) -> None:
         incoming = pl.DataFrame([asdict(membership) for membership in memberships])
         existing = pl.read_parquet(self.membership_path) if self.membership_path.exists() else None
-        combined = incoming if existing is None else pl.concat([existing, incoming], how="diagonal_relaxed")
+        combined = (
+            incoming
+            if existing is None
+            else pl.concat([existing, incoming], how="diagonal_relaxed")
+        )
         combined.unique(
             subset=["universe_id", "instrument_id", "effective_from"],
             keep="last",
@@ -62,4 +70,3 @@ class ReferenceStore:
             "valid_to",
         )
         return [Instrument(**row) for row in rows.to_dicts()]
-

@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-from collections import defaultdict
-from datetime import datetime, timezone
+import contextlib
 import json
-from pathlib import Path
-from queue import Empty, Full, Queue
 import threading
 import time
-from typing import Iterable
+from collections import defaultdict
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from pathlib import Path
+from queue import Empty, Full, Queue
 from zoneinfo import ZoneInfo
 
 import polars as pl
 
 from closing_alpha.domain import CanonicalMarketEvent, RawMarketEvent, SessionState
-
 
 _STOP = object()
 
@@ -27,7 +27,9 @@ class SessionManifest:
 
     def write(self) -> None:
         temporary = self.path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(self.state.as_dict(), indent=2, sort_keys=True), encoding="utf-8")
+        temporary.write_text(
+            json.dumps(self.state.as_dict(), indent=2, sort_keys=True), encoding="utf-8"
+        )
         temporary.replace(self.path)
 
 
@@ -51,7 +53,9 @@ class ParquetEventStore:
         self.queue: Queue[tuple[RawMarketEvent, CanonicalMarketEvent | None] | object] = Queue(
             maxsize=queue_capacity
         )
-        self._thread = threading.Thread(target=self._writer_loop, name="parquet-writer", daemon=True)
+        self._thread = threading.Thread(
+            target=self._writer_loop, name="parquet-writer", daemon=True
+        )
         self._part = 0
         self._failure: BaseException | None = None
         self._started = False
@@ -78,7 +82,21 @@ class ParquetEventStore:
     def close(self, timeout: float = 30.0) -> None:
         if not self._started:
             return
-        self.queue.put(_STOP)
+        if self._failure is not None:
+            raise RuntimeError("event writer failed") from self._failure
+        try:
+            self.queue.put_nowait(_STOP)
+        except Full:
+            # Queue is full and the writer may have died; do not block.
+            # Drain one item to make room, then retry once.
+            with contextlib.suppress(Empty):
+                self.queue.get_nowait()
+            try:
+                self.queue.put_nowait(_STOP)
+            except Full as exc:
+                if self._failure is not None:
+                    raise RuntimeError("event writer failed") from self._failure
+                raise TimeoutError("event writer queue full; could not stop writer") from exc
         self._thread.join(timeout=timeout)
         if self._thread.is_alive():
             raise TimeoutError("event writer did not stop within timeout")
@@ -136,18 +154,14 @@ class ParquetEventStore:
         grouped: dict[str, list[dict]] = defaultdict(list)
         for row in rows:
             timestamp_ns = int(row["receive_timestamp_ns"])
-            receive_time = datetime.fromtimestamp(timestamp_ns / 1_000_000_000, tz=timezone.utc)
+            receive_time = datetime.fromtimestamp(timestamp_ns / 1_000_000_000, tz=UTC)
             trading_date = receive_time.astimezone(self.timezone).date().isoformat()
             grouped[trading_date].append(row)
 
         for trading_date, date_rows in grouped.items():
             directory = (
-                self.root
-                / table
-                / f"trading_date={trading_date}"
-                / f"session_id={self.session_id}"
+                self.root / table / f"trading_date={trading_date}" / f"session_id={self.session_id}"
             )
             directory.mkdir(parents=True, exist_ok=True)
             path = directory / f"part-{self._part:06d}.parquet"
             pl.DataFrame(date_rows).write_parquet(path, compression="zstd", statistics=True)
-

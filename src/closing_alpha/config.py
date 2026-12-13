@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo
-import tomllib
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,4 +80,3 @@ def load_config(path: str | Path) -> AppConfig:
             stale_after_seconds=float(health.get("stale_after_seconds", 15.0)),
         ),
     )
-

@@ -54,3 +54,6 @@ def test_rt_volume_preserves_source_timestamp() -> None:
     assert event.rt_vwap == 3138.25
     assert event.timestamp_basis == "source"
 
+
+def test_tick_size_none_returns_none() -> None:
+    assert canonical_from_tick_size(raw(), AUCTION_VOLUME, None) is None

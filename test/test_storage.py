@@ -45,4 +45,3 @@ def test_parquet_store_writes_raw_and_canonical(tmp_path) -> None:
     assert len(canonical_files) == 1
     assert pl.read_parquet(raw_files[0]).height == 1
     assert pl.read_parquet(canonical_files[0])["auction_price"].to_list() == [3142.5]
-
