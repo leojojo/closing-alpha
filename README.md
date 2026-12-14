@@ -25,7 +25,8 @@ IBKR `tickPrice` / `tickSize` callbacks do **not** carry an exchange timestamp. 
 - Linux
 - Python 3.12+
 - Polars
-- DuckDB
+- DuckDB — ad-hoc SQL inspection of the recorded Parquet data, e.g.
+  `duckdb.sql("SELECT * FROM read_parquet('data/raw/*/*.parquet') LIMIT 5")`
 - Parquet
 - Official IBKR TWS Python API
 
