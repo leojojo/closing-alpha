@@ -6,8 +6,10 @@ import pytest
 
 pl = pytest.importorskip("polars")
 
-from closing_alpha.domain import CanonicalMarketEvent, RawMarketEvent
-from closing_alpha.storage import ParquetEventStore
+# E402: these imports must come after importorskip, otherwise importing
+# closing_alpha.storage fails first when polars is not installed.
+from closing_alpha.domain import CanonicalMarketEvent, RawMarketEvent  # noqa: E402
+from closing_alpha.storage import ParquetEventStore  # noqa: E402
 
 
 def test_parquet_store_writes_raw_and_canonical(tmp_path) -> None:
