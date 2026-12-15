@@ -104,3 +104,10 @@ delayed data.
 
 No trading logic is included yet. Phase 0/1 is deliberately a durable data recorder first.
 
+## Agent workflow
+
+Agent-assisted work follows a fixed one-set flow
+(edit → test on real code → review the impact range → deploy over SSH with a hash check → push one fix per commit).
+The rules live in `docs/agent-workflow.md`, and the conditions for calling work
+"done" live in `docs/definition-of-done.md`. Read both before starting agent work.
+
