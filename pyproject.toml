@@ -9,6 +9,9 @@ description = "TSE closing-auction market-data recorder and research foundation"
 requires-python = ">=3.12"
 dependencies = [
   "polars>=1.0",
+  # Windows has no IANA tz database for zoneinfo; the recorder's
+  # Asia/Tokyo timezone needs this package there.
+  "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
