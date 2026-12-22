@@ -12,6 +12,8 @@ import time
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--snapshot", action="store_true", help="one-time snapshot instead of streaming data")
+parser.add_argument("--port", type=int, default=4001, help="IB API socket port (4001 live Gateway, 7496 live TWS)")
+parser.add_argument("--host", default="127.0.0.1", help="IB API host (default 127.0.0.1)")
 args = parser.parse_args()
 
 MARKET_DATA_REQUEST_ID = 1001
@@ -55,7 +57,7 @@ class App(EWrapper, EClient):
         print("IBKR message:", reqId, errorCode, errorString)
 
 app = App(snapshot=args.snapshot)
-app.connect("127.0.0.1", 4001, clientId=99)
+app.connect(args.host, args.port, clientId=99)
 
 thread = threading.Thread(target=app.run, daemon=True)
 thread.start()
