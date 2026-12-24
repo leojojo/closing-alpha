@@ -5,6 +5,8 @@ import signal
 import threading
 import time
 import uuid
+from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime
 from datetime import time as wall_time
 from zoneinfo import ZoneInfo
@@ -132,7 +134,12 @@ def _reconnect_until_window_end(
     return None
 
 
-def record_close_window(config: AppConfig) -> None:
+def record_close_window(
+    config: AppConfig,
+    *,
+    client_factory: Callable[[str, ParquetEventStore], IBKRMarketDataClient] | None = None,
+    reconnect_backoffs: list[float] | None = None,
+) -> None:
     now = datetime.now(config.recorder.timezone)
     start = _today_at(config, config.recorder.window_start)
     end = _today_at(config, config.recorder.window_end)
@@ -169,7 +176,12 @@ def record_close_window(config: AppConfig) -> None:
     )
     store.start()
 
-    client = IBKRMarketDataClient(session_id=session_id, store=store)
+    def _default_client(sid: str, st: ParquetEventStore) -> IBKRMarketDataClient:
+        return IBKRMarketDataClient(session_id=sid, store=st)
+
+    client_maker = client_factory or _default_client
+    client = client_maker(session_id, store)
+    backoffs = reconnect_backoffs if reconnect_backoffs is not None else [2.0, 5.0, 10.0]
     stop_requested = threading.Event()
 
     def request_stop(_signum: int, _frame: object) -> None:
@@ -243,7 +255,85 @@ def record_close_window(config: AppConfig) -> None:
                 state.status = "DEGRADED"
                 state.last_error = "IBKR connection lost"
                 manifest.write()
-                break
+
+                reconnected = False
+                for attempt_idx, backoff_delay in enumerate(backoffs, start=1):
+                    LOGGER.warning(
+                        "IBKR connection lost (disconnect #%d). Reconnect %d/%d after %.1fs",
+                        state.disconnect_count,
+                        attempt_idx,
+                        len(backoffs),
+                        backoff_delay,
+                    )
+                    slept = 0.0
+                    sleep_step = 0.05 if backoff_delay < 0.2 else 0.25
+                    while slept < backoff_delay and not stop_requested.is_set():
+                        time.sleep(sleep_step)
+                        slept += sleep_step
+
+                    if stop_requested.is_set() or datetime.now(config.recorder.timezone) >= end:
+                        break
+
+                    try:
+                        with suppress(Exception):
+                            client.cancel_all(config.ibkr.subscription_rate_per_second)
+                        with suppress(Exception):
+                            client.stop()
+
+                        client = client_maker(session_id, store)
+                        client.connect_and_start(
+                            ConnectionSettings(
+                                host=config.ibkr.host,
+                                port=config.ibkr.port,
+                                client_id=config.ibkr.client_id,
+                            )
+                        )
+                        client.reqMarketDataType(config.ibkr.market_data_type)
+
+                        for instrument in instruments:
+                            if stop_requested.is_set():
+                                break
+                            if datetime.now(config.recorder.timezone) >= end:
+                                break
+                            client.subscribe(instrument, config.ibkr.generic_ticks)
+                            time.sleep(subscription_interval)
+
+                        if client.connection_lost.is_set():
+                            raise RuntimeError("connection lost immediately after reconnect")
+
+                        state.reconnect_count += 1
+                        state.status = "RECORDING"
+                        state.last_error = None
+                        manifest.write()
+                        LOGGER.info("IBKR reconnected (reconnect #%d)", state.reconnect_count)
+                        reconnected = True
+                        break
+                    except BaseException as reconnect_exc:
+                        state.last_error = (
+                            f"reconnect attempt {attempt_idx} failed: "
+                            f"{type(reconnect_exc).__name__}: {reconnect_exc}"
+                        )
+                        manifest.write()
+                        LOGGER.warning(
+                            "IBKR reconnect attempt %d failed: %s",
+                            attempt_idx,
+                            reconnect_exc,
+                        )
+
+                if not reconnected:
+                    if stop_requested.is_set():
+                        state.status = "STOPPED"
+                        state.last_error = None
+                    else:
+                        state.status = "DEGRADED"
+                        state.last_error = (
+                            "IBKR connection lost and max reconnect attempts exhausted"
+                        )
+                    manifest.write()
+                    break
+                last_health_log = time.monotonic()
+                continue
+
             if client.market_data_refused.is_set():
                 state.status = "FAILED"
                 state.last_error = (
