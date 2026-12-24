@@ -9,6 +9,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime
 from datetime import time as wall_time
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from closing_alpha.config import AppConfig
@@ -31,6 +32,69 @@ def _today_at(config: AppConfig, value: str) -> datetime:
         _parse_wall_time(value),
         tzinfo=config.recorder.timezone,
     )
+
+
+def _format_exception_chain(exc: BaseException) -> str:
+    parts: list[str] = []
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        message = str(current)
+        parts.append(f"{type(current).__name__}: {message}" if message else type(current).__name__)
+        if current.__cause__ is not None:
+            current = current.__cause__
+        elif not current.__suppress_context__:
+            current = current.__context__
+        else:
+            break
+    return " <- ".join(parts)
+
+
+def _close_store(store: Any, state: SessionState) -> None:
+    try:
+        store.close()
+    except BaseException as exc:
+        previous_error = state.last_error
+        state.status = "FAILED"
+        detail = _format_exception_chain(exc)
+        stats = store.stats() if hasattr(store, "stats") else None
+        data_status = ""
+        if stats is not None:
+            state.metadata["persistence"] = stats
+            raw_files = stats.get("raw_files_written", 0)
+            can_files = stats.get("canonical_files_written", 0)
+            raw_ev = stats.get("raw_events_written", 0)
+            can_ev = stats.get("canonical_events_written", 0)
+            if raw_files > 0 or can_files > 0 or raw_ev > 0 or can_ev > 0:
+                data_status = (
+                    f" (data successfully persisted: raw_files={raw_files}, "
+                    f"canonical_files={can_files}, raw_events={raw_ev}, "
+                    f"canonical_events={can_ev})"
+                )
+            else:
+                data_status = " (no data successfully persisted)"
+
+        message = f"persistence shutdown failed{data_status}: {detail}"
+        if stats is not None and "raw_files=" not in message:
+            message = (
+                f"{message} ["
+                f"raw_files={stats['raw_files_written']}, "
+                f"canonical_files={stats['canonical_files_written']}, "
+                f"raw_events={stats['raw_events_written']}, "
+                f"canonical_events={stats['canonical_events_written']}]"
+            )
+        if previous_error:
+            message = f"{message}; previous_error={previous_error}"
+        state.last_error = message
+        LOGGER.exception(
+            "persistence shutdown failed for session %s: %s",
+            state.session_id,
+            message,
+        )
+    else:
+        if hasattr(store, "stats"):
+            state.metadata["persistence"] = store.stats()
 
 
 def _record_connection_event(state: SessionState, event: str) -> None:
@@ -373,11 +437,7 @@ def record_close_window(
             client.cancel_all(config.ibkr.subscription_rate_per_second)
         finally:
             client.stop()
-        try:
-            store.close()
-        except BaseException as exc:
-            state.status = "FAILED"
-            state.last_error = f"persistence shutdown failed: {type(exc).__name__}: {exc}"
+        _close_store(store, state)
         state.ended_at = datetime.now(UTC)
         if state.status not in {"DEGRADED", "FAILED", "STOPPED"}:
             state.status = "COMPLETE" if not stop_requested.is_set() else "STOPPED"
