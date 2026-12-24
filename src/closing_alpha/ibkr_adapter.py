@@ -32,6 +32,7 @@ LOGGER = logging.getLogger(__name__)
 
 IBKR_INFORMATIONAL_CODES = {2104, 2106, 2107, 2108, 2158}
 IBKR_CONNECTIVITY_LOSS_CODES = {1100, 1300, 502, 504}
+IBKR_CONNECTIVITY_RESTORED_CODES = {1101, 1102}
 # 354: market data not subscribed / not allowed for this account.
 IBKR_MARKET_DATA_REFUSED_CODE = 354
 
@@ -70,6 +71,11 @@ class IBKRBase(EWrapper, EClient):
     ) -> None:
         if errorCode in IBKR_INFORMATIONAL_CODES:
             LOGGER.info("IBKR %s at %s: %s", errorCode, errorTime, errorString)
+            return
+
+        if errorCode in IBKR_CONNECTIVITY_RESTORED_CODES:
+            LOGGER.info("IBKR %s at %s: %s", errorCode, errorTime, errorString)
+            self.connection_lost.clear()
             return
 
         LOGGER.warning(

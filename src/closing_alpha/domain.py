@@ -88,6 +88,7 @@ class SessionState:
     ended_at: datetime | None = None
     status: str = "STARTING"
     disconnect_count: int = 0
+    reconnect_count: int = 0
     last_error: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -99,6 +100,7 @@ class SessionState:
             "ended_at": self.ended_at.isoformat() if self.ended_at else None,
             "status": self.status,
             "disconnect_count": self.disconnect_count,
+            "reconnect_count": self.reconnect_count,
             "last_error": self.last_error,
             "metadata": self.metadata,
         }

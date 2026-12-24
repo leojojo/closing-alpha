@@ -1,14 +1,13 @@
 # Minimal standalone sample: checks that the raw IBKR API connection and a
 # single market-data subscription work. This is NOT the recorder entry
 # point -- the recorder is `closing-alpha record` (src/closing_alpha/).
-from ibapi.client import EClient
-from ibapi.wrapper import EWrapper
-from ibapi.contract import Contract
-from ibapi.ticktype import TickTypeEnum
-
 import argparse
-import threading 
+import threading
 import time
+
+from ibapi.client import EClient
+from ibapi.contract import Contract
+from ibapi.wrapper import EWrapper
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--snapshot", action="store_true", help="one-time snapshot instead of streaming data")

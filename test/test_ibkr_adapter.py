@@ -91,3 +91,16 @@ def test_other_errors_do_not_set_market_data_refused() -> None:
     client = IBKRBase()
     client.error(1001, 0, 200, "No security definition has been found")
     assert not client.market_data_refused.is_set()
+
+
+def test_error_1101_1102_clears_connection_lost() -> None:
+    client = IBKRBase()
+    client.connection_lost.set()
+    assert client.connection_lost.is_set()
+    client.error(0, 0, 1101, "Connectivity restored - data is lost")
+    assert not client.connection_lost.is_set()
+
+    client.connection_lost.set()
+    assert client.connection_lost.is_set()
+    client.error(0, 0, 1102, "Connectivity restored - data maintained")
+    assert not client.connection_lost.is_set()
