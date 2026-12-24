@@ -7,8 +7,10 @@ import pytest
 
 pl = pytest.importorskip("polars")
 
-from closing_alpha.domain import CanonicalMarketEvent, RawMarketEvent
-from closing_alpha.storage import (
+# E402: these imports must come after importorskip, otherwise importing
+# closing_alpha.storage fails first when polars is not installed.
+from closing_alpha.domain import CanonicalMarketEvent, RawMarketEvent  # noqa: E402
+from closing_alpha.storage import (  # noqa: E402
     CANONICAL_EVENT_SCHEMA,
     RAW_EVENT_SCHEMA,
     ParquetEventStore,
@@ -61,6 +63,7 @@ def _make_canonical(
         receive_monotonic_ns=time.monotonic_ns(),
         **fields,
     )
+
 
 
 def test_parquet_store_writes_raw_and_canonical(tmp_path) -> None:

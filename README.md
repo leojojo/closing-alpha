@@ -25,7 +25,8 @@ IBKR `tickPrice` / `tickSize` callbacks do **not** carry an exchange timestamp. 
 - Linux
 - Python 3.12+
 - Polars
-- DuckDB
+- DuckDB — ad-hoc SQL inspection of the recorded Parquet data, e.g.
+  `duckdb.sql("SELECT * FROM read_parquet('data/raw/*/*.parquet') LIMIT 5")`
 - Parquet
 - Official IBKR TWS Python API
 
@@ -103,4 +104,11 @@ close-window research or trading. There is no automatic fallback to
 delayed data.
 
 No trading logic is included yet. Phase 0/1 is deliberately a durable data recorder first.
+
+## Agent workflow
+
+Agent-assisted work follows a fixed one-set flow
+(edit → test on real code → review the impact range → deploy over SSH with a hash check → push one fix per commit).
+The rules live in `docs/agent-workflow.md`, and the conditions for calling work
+"done" live in `docs/definition-of-done.md`. Read both before starting agent work.
 
