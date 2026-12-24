@@ -34,30 +34,52 @@ def _resolve(args: argparse.Namespace) -> None:
     try:
         codes = _parse_codes(Path(args.codes))
         instruments = []
+        failed_codes: list[str] = []
         for index, code in enumerate(codes, start=1):
-            instrument = resolver.resolve(code)
-            instruments.append(instrument)
-            logging.info(
-                "resolved %d/%d %s -> conId=%s", index, len(codes), code, instrument.ibkr_conid
-            )
+            try:
+                instrument = resolver.resolve(code)
+                instruments.append(instrument)
+                logging.info(
+                    "resolved %d/%d %s -> conId=%s", index, len(codes), code, instrument.ibkr_conid
+                )
+            except Exception as exc:
+                if args.strict:
+                    raise
+                logging.error("failed to resolve code %s: %s", code, exc)
+                failed_codes.append(code)
     finally:
         resolver.stop()
 
-    reference = ReferenceStore(config.recorder.data_dir / "reference")
-    reference.upsert_instruments(instruments)
-    announcement = date.fromisoformat(args.announcement_date) if args.announcement_date else None
-    effective = date.fromisoformat(args.effective_from)
-    reference.upsert_memberships(
-        [
-            UniverseMembership(
-                universe_id=args.universe,
-                instrument_id=instrument.instrument_id,
-                announcement_date=announcement,
-                effective_from=effective,
-            )
-            for instrument in instruments
-        ]
-    )
+    summary_msg = f"Resolution summary: resolved={len(instruments)}, failed={len(failed_codes)}"
+    if failed_codes:
+        summary_msg += f", failed_codes={failed_codes}"
+        logging.warning(summary_msg)
+    else:
+        logging.info(summary_msg)
+
+    if instruments:
+        reference = ReferenceStore(config.recorder.data_dir / "reference")
+        reference.upsert_instruments(instruments)
+        announcement = (
+            date.fromisoformat(args.announcement_date) if args.announcement_date else None
+        )
+        effective = date.fromisoformat(args.effective_from)
+        reference.upsert_memberships(
+            [
+                UniverseMembership(
+                    universe_id=args.universe,
+                    instrument_id=instrument.instrument_id,
+                    announcement_date=announcement,
+                    effective_from=effective,
+                )
+                for instrument in instruments
+            ]
+        )
+
+    if failed_codes:
+        raise RuntimeError(
+            f"Resolution completed with {len(failed_codes)} failure(s): {failed_codes}"
+        )
 
 
 def _record(args: argparse.Namespace) -> None:
@@ -81,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
     resolve.add_argument("--universe", default="TOPIX100")
     resolve.add_argument("--announcement-date")
     resolve.add_argument("--effective-from", required=True)
+    resolve.add_argument(
+        "--strict",
+        action="store_true",
+        help="abort resolve on the first error",
+    )
     resolve.set_defaults(handler=_resolve)
 
     record = subcommands.add_parser("record", help="record the configured closing-auction window")
