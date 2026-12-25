@@ -413,15 +413,6 @@ def record_close_window(
                 state.last_error = "market-data persistence failed or queue overflowed"
                 manifest.write()
                 break
-            seconds_since_event = client.seconds_since_last_event()
-            if (
-                seconds_since_event is not None
-                and seconds_since_event > config.health.stale_after_seconds
-            ):
-                state.status = "DEGRADED"
-                state.last_error = f"no IBKR market-data callback for {seconds_since_event:.1f}s"
-                manifest.write()
-                break
             if time.monotonic() - last_health_log >= 30:
                 LOGGER.info("recording session %s is healthy", session_id)
                 last_health_log = time.monotonic()
