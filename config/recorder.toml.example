@@ -25,6 +25,3 @@ batch_size = 5000
 flush_interval_seconds = 2.0
 queue_capacity = 200000
 
-[health]
-stale_after_seconds = 15.0
-

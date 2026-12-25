@@ -31,15 +31,9 @@ class RecorderConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class HealthConfig:
-    stale_after_seconds: float
-
-
-@dataclass(frozen=True, slots=True)
 class AppConfig:
     ibkr: IBKRConfig
     recorder: RecorderConfig
-    health: HealthConfig
 
 
 def load_config(path: str | Path) -> AppConfig:
@@ -49,7 +43,6 @@ def load_config(path: str | Path) -> AppConfig:
 
     ibkr = raw["ibkr"]
     recorder = raw["recorder"]
-    health = raw.get("health", {})
 
     subscription_rate = float(ibkr.get("subscription_rate_per_second", 40.0))
     if subscription_rate <= 0:
@@ -75,8 +68,5 @@ def load_config(path: str | Path) -> AppConfig:
             batch_size=int(recorder.get("batch_size", 5000)),
             flush_interval_seconds=float(recorder.get("flush_interval_seconds", 2.0)),
             queue_capacity=int(recorder.get("queue_capacity", 200000)),
-        ),
-        health=HealthConfig(
-            stale_after_seconds=float(health.get("stale_after_seconds", 15.0)),
         ),
     )

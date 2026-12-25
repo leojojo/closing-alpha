@@ -120,16 +120,12 @@ class IBKRMarketDataClient(IBKRBase):
         self._instrument_by_request: dict[int, Instrument] = {}
         self._next_request_id = 10_000
         self.writer_overflow = threading.Event()
-        self.last_event_monotonic_ns: int | None = None
-        self.subscription_started_monotonic_ns: int | None = None
         self.last_event_by_request_ns: dict[int, int] = {}
 
     def subscribe(self, instrument: Instrument, generic_ticks: str) -> int:
         request_id = self._next_request_id
         self._next_request_id += 1
         self._instrument_by_request[request_id] = instrument
-        if self.subscription_started_monotonic_ns is None:
-            self.subscription_started_monotonic_ns = time.monotonic_ns()
 
         contract = Contract()
         contract.conId = int(instrument.ibkr_conid)
@@ -158,7 +154,6 @@ class IBKRMarketDataClient(IBKRBase):
     ) -> RawMarketEvent:
         receive_ns = time.time_ns()
         monotonic_ns = time.monotonic_ns()
-        self.last_event_monotonic_ns = monotonic_ns
         if req_id is not None:
             self.last_event_by_request_ns[req_id] = monotonic_ns
         instrument = self._instrument_by_request.get(req_id) if req_id is not None else None
@@ -175,12 +170,6 @@ class IBKRMarketDataClient(IBKRBase):
             receive_monotonic_ns=monotonic_ns,
             payload_json=serialize_payload(payload),
         )
-
-    def seconds_since_last_event(self) -> float | None:
-        reference_ns = self.last_event_monotonic_ns or self.subscription_started_monotonic_ns
-        if reference_ns is None:
-            return None
-        return (time.monotonic_ns() - reference_ns) / 1_000_000_000
 
     def subscription_coverage(self) -> dict[str, Any]:
         seen_request_ids = set(self.last_event_by_request_ns)

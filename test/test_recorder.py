@@ -55,7 +55,7 @@ def _stub_ibapi() -> None:
 _stub_ibapi()
 
 from closing_alpha import recorder  # noqa: E402
-from closing_alpha.config import AppConfig, HealthConfig, IBKRConfig, RecorderConfig  # noqa: E402
+from closing_alpha.config import AppConfig, IBKRConfig, RecorderConfig  # noqa: E402
 from closing_alpha.domain import Instrument, UniverseMembership  # noqa: E402
 from closing_alpha.ibkr_adapter import ConnectionSettings  # noqa: E402
 from closing_alpha.recorder import record_close_window  # noqa: E402
@@ -170,9 +170,6 @@ class _FakeClient:
         self.subscribed.append((instrument.security_code, generic_ticks))
         self.events.append(f"subscribe:{self.index}:{instrument.security_code}")
 
-    def seconds_since_last_event(self) -> float | None:
-        return 0.0
-
     def subscription_coverage(self) -> dict[str, object]:
         return {
             "subscribed_count": len(self.subscribed),
@@ -210,7 +207,6 @@ def _make_config(tmp_path: Path, window_start: str, window_end: str) -> AppConfi
             flush_interval_seconds=1.0,
             queue_capacity=100,
         ),
-        health=HealthConfig(stale_after_seconds=15.0),
     )
 
 
@@ -431,6 +427,60 @@ def test_window_start_disconnected_reconnects_mid_window_and_records(
         2026, 12, 23, 15, 15, 0, tzinfo=JST
     )
 
+class _SilentFakeClient(_FakeClient):
+    def subscription_coverage(self) -> dict[str, object]:
+        return {
+            "subscribed_count": len(self.subscribed),
+            "seen_count": 0,
+            "unseen_security_codes": [code for code, _ in self.subscribed],
+        }
+
+
+def test_long_silence_continues_to_window_end_and_completes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clock = _FakeClock(datetime(2026, 12, 25, 15, 29, 50, tzinfo=JST))
+    _FakeDateTime.clock = clock
+    events: list[str] = []
+    connect_times: list[datetime] = []
+    clients: list[_SilentFakeClient] = []
+
+    def make_client(**_kwargs) -> _SilentFakeClient:
+        client = _SilentFakeClient(
+            index=len(clients),
+            events=events,
+            clock=clock,
+            connect_times=connect_times,
+        )
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr(recorder, "datetime", _FakeDateTime)
+    monkeypatch.setattr(recorder.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(recorder.time, "sleep", clock.sleep)
+    monkeypatch.setattr(recorder, "ReferenceStore", _FakeReferenceStore)
+    monkeypatch.setattr(recorder, "ParquetEventStore", _FakeEventStore)
+    monkeypatch.setattr(recorder, "IBKRMarketDataClient", make_client)
+    monkeypatch.setattr(recorder.signal, "signal", lambda *_args: None)
+
+    config = _make_config(tmp_path, window_start="15:29:50", window_end="15:31:00")
+    recorder.record_close_window(config)
+
+    assert len(clients) == 1
+    assert clock.now(JST) >= datetime(2026, 12, 25, 15, 31, 0, tzinfo=JST)
+    assert clients[0].subscribed == [("7203", "225,233")]
+
+    manifest = _read_session_manifest(tmp_path)
+    assert manifest["status"] == "COMPLETE"
+    assert manifest["last_error"] is None
+    assert manifest["disconnect_count"] == 0
+    assert manifest["metadata"]["subscription_coverage"] == {
+        "subscribed_count": 1,
+        "seen_count": 0,
+        "unseen_security_codes": ["7203"],
+    }
+
+
 class StubClient:
     def __init__(
         self,
@@ -460,6 +510,9 @@ class StubClient:
 
     def subscribe(self, instrument: Instrument, generic_ticks: str) -> int:
         self.subscribed.append(instrument)
+        if self.disconnect_once and not self._disconnected:
+            self._disconnected = True
+            self.connection_lost.set()
         return 1001
 
     def cancel_all(self, rate_per_second: float = 40.0) -> None:
@@ -467,12 +520,6 @@ class StubClient:
 
     def stop(self) -> None:
         self._is_connected = False
-
-    def seconds_since_last_event(self) -> float | None:
-        if self.disconnect_once and not self._disconnected:
-            self._disconnected = True
-            self.connection_lost.set()
-        return 0.1
 
     def subscription_coverage(self) -> dict:
         return {
@@ -526,7 +573,6 @@ def test_recorder_reconnect_success(tmp_path) -> None:
             flush_interval_seconds=0.1,
             queue_capacity=1000,
         ),
-        health=HealthConfig(stale_after_seconds=15.0),
     )
 
     created_clients: list[StubClient] = []
@@ -614,7 +660,6 @@ def test_recorder_reconnect_exhausted(tmp_path) -> None:
             flush_interval_seconds=0.1,
             queue_capacity=1000,
         ),
-        health=HealthConfig(stale_after_seconds=15.0),
     )
 
     created: list[StubClient] = []
