@@ -27,4 +27,9 @@ queue_capacity = 200000
 
 [health]
 stale_after_seconds = 15.0
+# Stop aborting on callback silence during the final N seconds before
+# window_end (e.g., 15:30:00-15:31:00 after the TSE close, where silence
+# is normal). Real stalls before that cutoff still trigger DEGRADED
+# after stale_after_seconds. Set to 0.0 to enforce until window_end.
+stale_grace_before_end_seconds = 60.0
 

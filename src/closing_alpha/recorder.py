@@ -7,7 +7,7 @@ import time
 import uuid
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from datetime import time as wall_time
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -312,6 +312,8 @@ def record_close_window(
         state.status = "RECORDING"
         manifest.write()
 
+        stale_check_until = end - timedelta(seconds=config.health.stale_grace_before_end_seconds)
+        stale_grace_logged = False
         last_health_log = time.monotonic()
         while datetime.now(config.recorder.timezone) < end and not stop_requested.is_set():
             if client.connection_lost.is_set():
@@ -418,10 +420,22 @@ def record_close_window(
                 seconds_since_event is not None
                 and seconds_since_event > config.health.stale_after_seconds
             ):
-                state.status = "DEGRADED"
-                state.last_error = f"no IBKR market-data callback for {seconds_since_event:.1f}s"
-                manifest.write()
-                break
+                if datetime.now(config.recorder.timezone) < stale_check_until:
+                    state.status = "DEGRADED"
+                    state.last_error = (
+                        f"no IBKR market-data callback for {seconds_since_event:.1f}s"
+                    )
+                    manifest.write()
+                    break
+                if not stale_grace_logged:
+                    LOGGER.info(
+                        "no IBKR market-data callback for %.1fs during post-close grace "
+                        "window (after %s, waiting until %s)",
+                        seconds_since_event,
+                        stale_check_until.isoformat(),
+                        end.isoformat(),
+                    )
+                    stale_grace_logged = True
             if time.monotonic() - last_health_log >= 30:
                 LOGGER.info("recording session %s is healthy", session_id)
                 last_health_log = time.monotonic()

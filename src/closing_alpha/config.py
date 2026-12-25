@@ -33,6 +33,7 @@ class RecorderConfig:
 @dataclass(frozen=True, slots=True)
 class HealthConfig:
     stale_after_seconds: float
+    stale_grace_before_end_seconds: float = 60.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +55,10 @@ def load_config(path: str | Path) -> AppConfig:
     subscription_rate = float(ibkr.get("subscription_rate_per_second", 40.0))
     if subscription_rate <= 0:
         raise ValueError("ibkr.subscription_rate_per_second must be > 0")
+
+    stale_grace_before_end = float(health.get("stale_grace_before_end_seconds", 60.0))
+    if stale_grace_before_end < 0:
+        raise ValueError("health.stale_grace_before_end_seconds must be >= 0")
 
     return AppConfig(
         ibkr=IBKRConfig(
@@ -78,5 +83,6 @@ def load_config(path: str | Path) -> AppConfig:
         ),
         health=HealthConfig(
             stale_after_seconds=float(health.get("stale_after_seconds", 15.0)),
+            stale_grace_before_end_seconds=stale_grace_before_end,
         ),
     )

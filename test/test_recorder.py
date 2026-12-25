@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import threading
 import time
@@ -188,7 +189,14 @@ class _FakeClient:
         self.events.append(f"stop:{self.index}")
 
 
-def _make_config(tmp_path: Path, window_start: str, window_end: str) -> AppConfig:
+def _make_config(
+    tmp_path: Path,
+    window_start: str,
+    window_end: str,
+    *,
+    stale_after_seconds: float = 15.0,
+    stale_grace_before_end_seconds: float = 60.0,
+) -> AppConfig:
     return AppConfig(
         ibkr=IBKRConfig(
             host="127.0.0.1",
@@ -210,7 +218,10 @@ def _make_config(tmp_path: Path, window_start: str, window_end: str) -> AppConfi
             flush_interval_seconds=1.0,
             queue_capacity=100,
         ),
-        health=HealthConfig(stale_after_seconds=15.0),
+        health=HealthConfig(
+            stale_after_seconds=stale_after_seconds,
+            stale_grace_before_end_seconds=stale_grace_before_end_seconds,
+        ),
     )
 
 
@@ -648,3 +659,135 @@ def test_recorder_reconnect_exhausted(tmp_path) -> None:
     assert manifest_data["reconnect_count"] == 0
     assert manifest_data["status"] == "DEGRADED"
     assert "max reconnect attempts exhausted" in manifest_data["last_error"]
+
+
+class _SilenceClient(_FakeClient):
+    def __init__(self, *, last_event_at: datetime, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._last_event_at = last_event_at
+
+    def seconds_since_last_event(self) -> float | None:
+        elapsed = (self.clock.now(JST) - self._last_event_at).total_seconds()
+        return max(0.0, elapsed)
+
+
+def test_stale_after_close_grace_window_completes(tmp_path: Path, monkeypatch, caplog) -> None:
+    # Replay the 2026-12-25 timeline: callbacks stop at 15:30:04 (after TSE close),
+    # hitting >15.0s silence around 15:30:19 with window_end at 15:31:00.
+    clock = _FakeClock(datetime(2026, 12, 25, 15, 29, 50, tzinfo=JST))
+    _FakeDateTime.clock = clock
+    last_event_at = datetime(2026, 12, 25, 15, 30, 4, tzinfo=JST)
+
+    def make_client(**_kwargs) -> _SilenceClient:
+        return _SilenceClient(
+            index=0,
+            events=[],
+            clock=clock,
+            connect_times=[],
+            last_event_at=last_event_at,
+        )
+
+    monkeypatch.setattr(recorder, "datetime", _FakeDateTime)
+    monkeypatch.setattr(recorder.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(recorder.time, "sleep", clock.sleep)
+    monkeypatch.setattr(recorder, "ReferenceStore", _FakeReferenceStore)
+    monkeypatch.setattr(recorder, "ParquetEventStore", _FakeEventStore)
+    monkeypatch.setattr(recorder, "IBKRMarketDataClient", make_client)
+    monkeypatch.setattr(recorder.signal, "signal", lambda *_args: None)
+
+    config = _make_config(
+        tmp_path,
+        window_start="15:15:00",
+        window_end="15:31:00",
+        stale_after_seconds=15.0,
+        stale_grace_before_end_seconds=60.0,
+    )
+    with caplog.at_level(logging.INFO):
+        recorder.record_close_window(config)
+
+    assert clock.now(JST) >= datetime(2026, 12, 25, 15, 31, 0, tzinfo=JST)
+    manifest = _read_session_manifest(tmp_path)
+    assert manifest["status"] == "COMPLETE"
+    assert manifest["last_error"] is None
+    grace_logs = [
+        rec.message for rec in caplog.records if "during post-close grace window" in rec.message
+    ]
+    assert len(grace_logs) == 1
+
+
+def test_stale_before_grace_window_degrades(tmp_path: Path, monkeypatch) -> None:
+    # A real callback stall during active trading (15:27:00) must still abort as DEGRADED.
+    clock = _FakeClock(datetime(2026, 12, 25, 15, 27, 0, tzinfo=JST))
+    _FakeDateTime.clock = clock
+    last_event_at = datetime(2026, 12, 25, 15, 27, 0, tzinfo=JST)
+
+    def make_client(**_kwargs) -> _SilenceClient:
+        return _SilenceClient(
+            index=0,
+            events=[],
+            clock=clock,
+            connect_times=[],
+            last_event_at=last_event_at,
+        )
+
+    monkeypatch.setattr(recorder, "datetime", _FakeDateTime)
+    monkeypatch.setattr(recorder.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(recorder.time, "sleep", clock.sleep)
+    monkeypatch.setattr(recorder, "ReferenceStore", _FakeReferenceStore)
+    monkeypatch.setattr(recorder, "ParquetEventStore", _FakeEventStore)
+    monkeypatch.setattr(recorder, "IBKRMarketDataClient", make_client)
+    monkeypatch.setattr(recorder.signal, "signal", lambda *_args: None)
+
+    config = _make_config(
+        tmp_path,
+        window_start="15:15:00",
+        window_end="15:31:00",
+        stale_after_seconds=15.0,
+        stale_grace_before_end_seconds=60.0,
+    )
+    recorder.record_close_window(config)
+
+    assert clock.now(JST) < datetime(2026, 12, 25, 15, 27, 20, tzinfo=JST)
+    manifest = _read_session_manifest(tmp_path)
+    assert manifest["status"] == "DEGRADED"
+    assert manifest["last_error"] is not None
+    assert manifest["last_error"].startswith("no IBKR market-data callback for ")
+
+
+def test_stale_grace_zero_enforces_stale_until_window_end(tmp_path: Path, monkeypatch) -> None:
+    # Setting stale_grace_before_end_seconds=0.0 restores strict stale cutoff until window_end.
+    clock = _FakeClock(datetime(2026, 12, 25, 15, 29, 50, tzinfo=JST))
+    _FakeDateTime.clock = clock
+    last_event_at = datetime(2026, 12, 25, 15, 30, 4, tzinfo=JST)
+
+    def make_client(**_kwargs) -> _SilenceClient:
+        return _SilenceClient(
+            index=0,
+            events=[],
+            clock=clock,
+            connect_times=[],
+            last_event_at=last_event_at,
+        )
+
+    monkeypatch.setattr(recorder, "datetime", _FakeDateTime)
+    monkeypatch.setattr(recorder.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(recorder.time, "sleep", clock.sleep)
+    monkeypatch.setattr(recorder, "ReferenceStore", _FakeReferenceStore)
+    monkeypatch.setattr(recorder, "ParquetEventStore", _FakeEventStore)
+    monkeypatch.setattr(recorder, "IBKRMarketDataClient", make_client)
+    monkeypatch.setattr(recorder.signal, "signal", lambda *_args: None)
+
+    config = _make_config(
+        tmp_path,
+        window_start="15:15:00",
+        window_end="15:31:00",
+        stale_after_seconds=15.0,
+        stale_grace_before_end_seconds=0.0,
+    )
+    recorder.record_close_window(config)
+
+    assert clock.now(JST) < datetime(2026, 12, 25, 15, 30, 25, tzinfo=JST)
+    manifest = _read_session_manifest(tmp_path)
+    assert manifest["status"] == "DEGRADED"
+    assert manifest["last_error"] is not None
+    assert manifest["last_error"].startswith("no IBKR market-data callback for ")
