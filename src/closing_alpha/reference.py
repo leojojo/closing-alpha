@@ -57,6 +57,8 @@ class ReferenceStore:
             .filter(pl.col("universe_id") == universe_id)
             .filter(pl.col("effective_from") <= as_of)
             .filter(pl.col("effective_to").is_null() | (pl.col("effective_to") >= as_of))
+            .sort("effective_from", maintain_order=True)
+            .unique(subset=["instrument_id"], keep="last", maintain_order=True)
         )
         instruments = pl.read_parquet(self.instrument_path)
         rows = memberships.join(instruments, on="instrument_id", how="inner").select(
