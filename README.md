@@ -105,6 +105,54 @@ delayed data.
 
 No trading logic is included yet. Phase 0/1 is deliberately a durable data recorder first.
 
+## Compute layer (features, labels, daily report)
+
+`scripts/compute_features.py` builds v0 feature snapshots, labels, daily markdown
+reports, and run manifests from `canonical_market_event` Parquet partitions and
+`sessions/*/session.json`:
+
+```bash
+# Process all unprocessed dates and any date whose input fingerprint changed
+python scripts/compute_features.py --data-dir data
+
+# Recompute a single trading date
+python scripts/compute_features.py --data-dir data --date 2026-12-25
+```
+
+Output layout under `--data-dir`:
+
+```text
+data/
+  features/
+    feature_version=v0/trading_date=YYYY-MM-DD/part-000001.parquet
+    _runs/<run_id>.json
+  labels/
+    trading_date=YYYY-MM-DD/part-000001.parquet
+  reports/
+    YYYY-MM-DD.md
+```
+
+Key behavior:
+
+- **Snapshots**: `152500`, `152600`, `152700`, `152800`, `152900`, `152930`, and
+  `preclose`, computed as-of receive timestamp (per-field LOCF). `preclose`
+  strictly excludes events with receive timestamp `>= 15:30:00` JST.
+- **Labels**: one row per `(trading_date, instrument_id, snapshot)` matching
+  `features` 1:1. Day-level columns (`close_price`, `last_price_1525`,
+  `auction_executed`, `auction_execution_price`, `auction_execution_basis`,
+  `closing_return_bp`) sit alongside snapshot-level `auction_return_bp` (all
+  returns in bp; missing prices remain `null` with no substitution).
+- **Recomputation & atomicity**: without `--date`, the script hashes each day's
+  input files (canonical/raw Parquet and matched `session.json`) and compares
+  against the latest manifest in `features/_runs/` for `feature_version=v0`.
+  Days that are unprocessed, missing outputs, or whose inputs changed (e.g.
+  after deduplication) are recomputed and replaced atomically via sibling
+  temporary directories.
+- **DuckDB views**: `scripts/views.sql` defines read-only views
+  (`canonical_market_event`, `features`, `labels`, `instrument_day_labels`,
+  `feature_labels`) directly over Parquet with no database file:
+  `duckdb -c ".read scripts/views.sql" -c "SELECT * FROM feature_labels LIMIT 10;"`
+
 ## Agent workflow
 
 Agent-assisted work follows a fixed one-set flow
