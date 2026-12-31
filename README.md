@@ -13,10 +13,11 @@ This lets later research rebuild features and strategies without changing the re
 
 ## Current scope
 
-The recorder requests normal Level 1 market data plus IBKR generic ticks `225,233`. Subscription and cancellation requests are paced below the TWS API client message-rate ceiling rather than burst across all 100 symbols:
+The recorder requests normal Level 1 market data plus IBKR generic ticks `225,233,375`. Subscription and cancellation requests are paced below the TWS API client message-rate ceiling rather than burst across all 100 symbols:
 
 - `225`: Auction Volume, Auction Price, Auction Imbalance, Regulatory Imbalance;
-- `233`: RT Volume, which includes a trade timestamp, price, size, cumulative volume and VWAP.
+- `233`: RT Volume, which includes a trade timestamp, price, size, cumulative volume and VWAP;
+- `375`: RT Trade Volume (arrives as `tickString` tick type `77`). Currently stored in **raw only** as `TICK_STRING_77`; canonicalization is not implemented yet.
 
 IBKR `tickPrice` / `tickSize` callbacks do **not** carry an exchange timestamp. For those events the recorder stores the local wall-clock receive time and a monotonic receive counter. `RTVolume` has its own source timestamp, which is preserved separately.
 
@@ -152,6 +153,25 @@ Key behavior:
   (`canonical_market_event`, `features`, `labels`, `instrument_day_labels`,
   `feature_labels`) directly over Parquet with no database file:
   `duckdb -c ".read scripts/views.sql" -c "SELECT * FROM feature_labels LIMIT 10;"`
+
+## Additional market-data tools
+
+These standalone research and diagnostic scripts sit alongside the recorder and compute layer (no order submission, no changes to `scripts/compute_features.py`):
+
+- **`scripts/ibkr_ready.py`** — Checks TWS/IB Gateway API readiness (handshake + `reqCurrentTime`). Exit code 0 confirms API connectivity only, not market-data entitlement or an active feed. Not yet verified against a live TWS/IB Gateway session.
+  ```bash
+  python scripts/ibkr_ready.py --host 127.0.0.1 --port 7496 --client-id 91
+  ```
+- **`scripts/ibkr_proxy.py`** — Offline research tool that reads `data/raw_market_event/trading_date=YYYY-MM-DD/**/*.parquet` (read-only) and writes proxy features and phase diagnostics to `data/ibkr_proxy/trading_date=YYYY-MM-DD/{features,diagnostics}.parquet`. Snapshot labels (`152500`, `152600`, `152700`, `152800`, `152900`, `152930`, `preclose`) match the v0 compute layer for downstream joining; `preclose` strictly excludes events at or after `15:30:00` JST.
+  ```bash
+  python scripts/ibkr_proxy.py --data-dir data --date 2026-12-25
+  ```
+- **`scripts/rakuten_rss.py`** — Read-only Rakuten MarketSpeed II RSS snapshot collector (`requirements-rss.txt`, `config/rss_codes.example.txt`). Requires **Windows + logged-in MarketSpeed II + desktop Excel** with the RSS add-ins; the Windows COM path is **not yet verified on a real machine**.
+  ```powershell
+  python -m pip install -r requirements-rss.txt
+  python scripts/rakuten_rss.py prepare --codes config/rss_codes.example.txt --workbook rss_poc.xlsx
+  ```
+- **Generic tick `375`** — Requested by default via `generic_ticks = "225,233,375"`. Incoming `tickString` tick type `77` is recorded to `raw_market_event` as `TICK_STRING_77` only; canonical event conversion is not yet implemented, and live feed delivery is pending real-connection verification.
 
 ## Agent workflow
 
