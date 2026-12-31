@@ -12,7 +12,7 @@ def test_example_config_loads() -> None:
     assert "stale_after_seconds" not in raw
     config = load_config(path)
     assert config.ibkr.exchange == "TSEJ"
-    assert config.ibkr.generic_ticks == "225,233"
+    assert config.ibkr.generic_ticks == "225,233,375"
     assert config.ibkr.subscription_rate_per_second == 40
     assert config.recorder.universe_id == "TOPIX100"
     assert config.recorder.timezone.key == "Asia/Tokyo"

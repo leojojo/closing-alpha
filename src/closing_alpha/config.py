@@ -56,7 +56,7 @@ def load_config(path: str | Path) -> AppConfig:
             exchange=str(ibkr.get("exchange", "TSEJ")),
             currency=str(ibkr.get("currency", "JPY")),
             market_data_type=int(ibkr.get("market_data_type", 1)),
-            generic_ticks=str(ibkr.get("generic_ticks", "225,233")),
+            generic_ticks=str(ibkr.get("generic_ticks", "225,233,375")),
             subscription_rate_per_second=subscription_rate,
         ),
         recorder=RecorderConfig(

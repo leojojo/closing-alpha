@@ -12,7 +12,7 @@ currency = "JPY"
 # fails fast instead of recording stale/empty data. Set type 3 explicitly
 # only for a plumbing-verification run.
 market_data_type = 1
-generic_ticks = "225,233"
+generic_ticks = "225,233,375"
 subscription_rate_per_second = 40
 
 [recorder]
